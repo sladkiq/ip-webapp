@@ -24,18 +24,24 @@
     .label { color: var(--hint); font-size: 14px; flex-shrink: 0; }
     .value { font-size: 14px; font-weight: 500; text-align: right; word-break: break-word; }
     .ua-box { margin-top: 8px; padding: 10px; border-radius: 10px; background: rgba(128,128,128,0.1); font-family: monospace; font-size: 12px; word-break: break-all; }
-    .btn { width: 100%; padding: 13px; border: none; border-radius: 12px; background-color: var(--accent); color: var(--accent-text); font-size: 15px; font-weight: 600; cursor: pointer; }
+    .btn { width: 100%; padding: 13px; border: none; border-radius: 12px; background-color: var(--accent); color: var(--accent-text); font-size: 15px; font-weight: 600; cursor: pointer; margin-bottom: 10px; }
+    .btn-secondary { background-color: rgba(128,128,128,0.2); color: var(--text); }
   </style>
 </head>
 <body>
   <h1>📱 Диагностика подключения</h1>
+
   <div class="card">
-    <div class="card-title">🌐 Сетевые данные</div>
+    <div class="card-title">🌐 Сетевые данные и локация</div>
     <div class="row"><span class="label">Внешний IP</span><span class="value" id="ip">Загрузка...</span></div>
-    <div class="row"><span class="label">Локация</span><span class="value" id="location">Загрузка...</span></div>
+    <div class="row"><span class="label">Город по IP</span><span class="value" id="location">Загрузка...</span></div>
+    <div class="row"><span class="label">Настоящий город (GPS)</span><span class="value" id="gpsCity">Нажмите кнопку ниже</span></div>
     <div class="row"><span class="label">Провайдер</span><span class="value" id="isp">Загрузка...</span></div>
     <div class="row"><span class="label">ASN</span><span class="value" id="asn">Загрузка...</span></div>
   </div>
+
+  <button class="btn" id="gpsBtn">📍 Определить настоящий город (GPS)</button>
+
   <div class="card">
     <div class="card-title">📲 Параметры устройства</div>
     <div class="row"><span class="label">Система / ОС</span><span class="value" id="os">—</span></div>
@@ -45,7 +51,8 @@
     <div class="row"><span class="label">Язык и время</span><span class="value" id="locale">—</span></div>
     <div class="ua-box" id="ua"></div>
   </div>
-  <button class="btn" id="copyBtn">📋 Скопировать отчёт</button>
+
+  <button class="btn btn-secondary" id="copyBtn">📋 Скопировать отчёт</button>
 
   <script>
     const tg = window.Telegram?.WebApp;
@@ -85,38 +92,61 @@
     }
 
     async function loadNetworkInfo() {
+      const apiUrl = ["https:/", "ipwho.is", "?lang=ru"].join("/");
       try {
-        const res = await fetch("https://ipwho.is");
+        const res = await fetch(apiUrl);
         const data = await res.json();
         if (data.success) {
           document.getElementById("ip").textContent = data.ip;
           document.getElementById("location").textContent = `${data.country}, ${data.city}`;
           document.getElementById("isp").textContent = data.connection?.isp || data.connection?.org || "—";
           document.getElementById("asn").textContent = data.connection?.asn ? `AS${data.connection.asn}` : "—";
-          return;
         }
-      } catch (e) {}
-
-      try {
-        const fallback = await fetch("https://ipify.org");
-        const fbData = await fallback.json();
-        document.getElementById("ip").textContent = fbData.ip || "Ошибка";
-        document.getElementById("location").textContent = "Нет данных";
-        document.getElementById("isp").textContent = "Нет данных";
       } catch (e) {
-        document.getElementById("ip").textContent = "Не удалось определить";
+        document.getElementById("ip").textContent = "Ошибка загрузки";
       }
     }
+
+    document.getElementById("gpsBtn").addEventListener("click", () => {
+      const gpsField = document.getElementById("gpsCity");
+      if (!navigator.geolocation) {
+        gpsField.textContent = "GPS не поддерживается";
+        return;
+      }
+      gpsField.textContent = "Запрашиваю разрешение...";
+      navigator.geolocation.getCurrentPosition(
+        async (pos) => {
+          gpsField.textContent = "Определяю адрес...";
+          const { latitude, longitude } = pos.coords;
+          const nomUrl = ["https:/", "nominatim.openstreetmap.org", "reverse"].join("/") +
+            `?lat=${latitude}&lon=${longitude}&format=json&accept-language=ru`;
+          try {
+            const r = await fetch(nomUrl);
+            const info = await r.json();
+            const a = info.address || {};
+            const realCity = a.city || a.town || a.village || a.hamlet || "Не определён";
+            const street = a.road ? `, ${a.road}` : "";
+            gpsField.textContent = `${a.country || ""}, ${realCity}${street}`;
+          } catch (err) {
+            gpsField.textContent = `${latitude.toFixed(4)}, ${longitude.toFixed(4)}`;
+          }
+        },
+        () => {
+          gpsField.textContent = "Доступ к GPS отклонён";
+        },
+        { enableHighAccuracy: true, timeout: 10000 }
+      );
+    });
 
     document.getElementById("copyBtn").addEventListener("click", () => {
       const report = [
         `IP: ${document.getElementById("ip").textContent}`,
-        `Локация: ${document.getElementById("location").textContent}`,
+        `Город (IP): ${document.getElementById("location").textContent}`,
+        `Город (GPS): ${document.getElementById("gpsCity").textContent}`,
         `Провайдер: ${document.getElementById("isp").textContent}`,
         `ОС: ${document.getElementById("os").textContent}`,
         `Устройство: ${document.getElementById("device").textContent}`,
-        `Браузер: ${document.getElementById("browser").textContent}`,
-        `Экран: ${document.getElementById("screen").textContent}`
+        `Браузер: ${document.getElementById("browser").textContent}`
       ].join("\n");
       navigator.clipboard.writeText(report).then(() => {
         const btn = document.getElementById("copyBtn");
