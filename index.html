@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Мой IP и устройство</title>
+  <script src="https://telegram.org"></script>
+  <style>
+    :root {
+      --bg: var(--tg-theme-bg-color, #121212);
+      --secondary-bg: var(--tg-theme-secondary-bg-color, #1e1e1e);
+      --text: var(--tg-theme-text-color, #ffffff);
+      --hint: var(--tg-theme-hint-color, #9e9e9e);
+      --accent: var(--tg-theme-button-color, #2ea6ff);
+      --accent-text: var(--tg-theme-button-text-color, #ffffff);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+    body { background-color: var(--bg); color: var(--text); padding: 16px; line-height: 1.45; }
+    h1 { font-size: 20px; margin-bottom: 14px; }
+    .card { background-color: var(--secondary-bg); border-radius: 14px; padding: 14px; margin-bottom: 14px; }
+    .card-title { font-size: 13px; text-transform: uppercase; color: var(--hint); margin-bottom: 10px; font-weight: 600; }
+    .row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid rgba(128,128,128,0.15); gap: 12px; }
+    .row:last-child { border-bottom: none; padding-bottom: 0; }
+    .label { color: var(--hint); font-size: 14px; flex-shrink: 0; }
+    .value { font-size: 14px; font-weight: 500; text-align: right; word-break: break-word; }
+    .ua-box { margin-top: 8px; padding: 10px; border-radius: 10px; background: rgba(128,128,128,0.1); font-family: monospace; font-size: 12px; word-break: break-all; }
+    .btn { width: 100%; padding: 13px; border: none; border-radius: 12px; background-color: var(--accent); color: var(--accent-text); font-size: 15px; font-weight: 600; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <h1>📱 Диагностика подключения</h1>
+  <div class="card">
+    <div class="card-title">🌐 Сетевые данные</div>
+    <div class="row"><span class="label">Внешний IP</span><span class="value" id="ip">Загрузка...</span></div>
+    <div class="row"><span class="label">Локация</span><span class="value" id="location">Загрузка...</span></div>
+    <div class="row"><span class="label">Провайдер</span><span class="value" id="isp">Загрузка...</span></div>
+    <div class="row"><span class="label">ASN</span><span class="value" id="asn">Загрузка...</span></div>
+  </div>
+  <div class="card">
+    <div class="card-title">📲 Параметры устройства</div>
+    <div class="row"><span class="label">Система / ОС</span><span class="value" id="os">—</span></div>
+    <div class="row"><span class="label">Модель / Платформа</span><span class="value" id="device">—</span></div>
+    <div class="row"><span class="label">Браузер / WebView</span><span class="value" id="browser">—</span></div>
+    <div class="row"><span class="label">Экран</span><span class="value" id="screen">—</span></div>
+    <div class="row"><span class="label">Язык и время</span><span class="value" id="locale">—</span></div>
+    <div class="ua-box" id="ua"></div>
+  </div>
+  <button class="btn" id="copyBtn">📋 Скопировать отчёт</button>
+
+  <script>
+    const tg = window.Telegram?.WebApp;
+    if (tg) { tg.ready(); tg.expand(); }
+
+    function parseDeviceInfo() {
+      const ua = navigator.userAgent;
+      document.getElementById("ua").textContent = ua;
+
+      let os = "Неизвестно";
+      if (/Android\s([\d.]+)/i.test(ua)) os = "Android " + ua.match(/Android\s([\d.]+)/i)[1];
+      else if (/iPhone OS\s([\d_]+)/i.test(ua)) os = "iOS " + ua.match(/iPhone OS\s([\d_]+)/i)[1].replace(/_/g, ".");
+      else if (/Windows/i.test(ua)) os = "Windows";
+      else if (/Mac OS X/i.test(ua)) os = "macOS";
+      else if (/Linux/i.test(ua)) os = "Linux";
+
+      let device = navigator.platform || "Устройство";
+      const androidModel = ua.match(/Android[^;]+;\s([^)]+)\)/i);
+      if (androidModel && androidModel[1]) device = androidModel[1].replace(/\sBuild\/.*$/i, "").trim();
+      else if (/iPhone/i.test(ua)) device = "Apple iPhone";
+      else if (/iPad/i.test(ua)) device = "Apple iPad";
+
+      let browser = "WebView";
+      if (/Edg\//i.test(ua)) browser = "Edge";
+      else if (/OPR\/|Opera/i.test(ua)) browser = "Opera";
+      else if (/YaBrowser/i.test(ua)) browser = "Яндекс Браузер";
+      else if (/Chrome\/([\d.]+)/i.test(ua)) browser = "Chrome " + ua.match(/Chrome\/([\d.]+)/i)[1].split(".")[0];
+      else if (/Firefox\/([\d.]+)/i.test(ua)) browser = "Firefox " + ua.match(/Firefox\/([\d.]+)/i)[1].split(".")[0];
+      else if (/Safari/i.test(ua)) browser = "Safari";
+
+      const dpr = window.devicePixelRatio || 1;
+      document.getElementById("os").textContent = os;
+      document.getElementById("device").textContent = device;
+      document.getElementById("browser").textContent = browser;
+      document.getElementById("screen").textContent = `${window.screen.width}×${window.screen.height} (x${dpr})`;
+      document.getElementById("locale").textContent = `${navigator.language || ""}, ${Intl.DateTimeFormat().resolvedOptions().timeZone || ""}`;
+    }
+
+    async function loadNetworkInfo() {
+      try {
+        const res = await fetch("https://ipwho.is");
+        const data = await res.json();
+        if (data.success) {
+          document.getElementById("ip").textContent = data.ip;
+          document.getElementById("location").textContent = `${data.country}, ${data.city}`;
+          document.getElementById("isp").textContent = data.connection?.isp || data.connection?.org || "—";
+          document.getElementById("asn").textContent = data.connection?.asn ? `AS${data.connection.asn}` : "—";
+          return;
+        }
+      } catch (e) {}
+
+      try {
+        const fallback = await fetch("https://ipify.org");
+        const fbData = await fallback.json();
+        document.getElementById("ip").textContent = fbData.ip || "Ошибка";
+        document.getElementById("location").textContent = "Нет данных";
+        document.getElementById("isp").textContent = "Нет данных";
+      } catch (e) {
+        document.getElementById("ip").textContent = "Не удалось определить";
+      }
+    }
+
+    document.getElementById("copyBtn").addEventListener("click", () => {
+      const report = [
+        `IP: ${document.getElementById("ip").textContent}`,
+        `Локация: ${document.getElementById("location").textContent}`,
+        `Провайдер: ${document.getElementById("isp").textContent}`,
+        `ОС: ${document.getElementById("os").textContent}`,
+        `Устройство: ${document.getElementById("device").textContent}`,
+        `Браузер: ${document.getElementById("browser").textContent}`,
+        `Экран: ${document.getElementById("screen").textContent}`
+      ].join("\n");
+      navigator.clipboard.writeText(report).then(() => {
+        const btn = document.getElementById("copyBtn");
+        btn.textContent = "✅ Скопировано!";
+        setTimeout(() => (btn.textContent = "📋 Скопировать отчёт"), 2000);
+      });
+    });
+
+    parseDeviceInfo();
+    loadNetworkInfo();
+  </script>
+</body>
+</html>
